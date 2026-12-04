@@ -12,23 +12,57 @@ Este proyecto es un bot de Discord que monitorea una lista de canales de Twitch 
 
 ## Requisitos
 
-- Python 3.8 o superior
-- [Discord.py](https://github.com/Rapptz/discord.py)
-- [Requests](https://pypi.org/project/requests/)
-- [PyAutoGUI](https://pypi.org/project/PyAutoGUI/)
-- [winsound](https://docs.python.org/3/library/winsound.html) (solo Windows)
-- Un archivo de sonido llamado `sound.wav` en el mismo directorio que el script.
-- Un bot de Discord y sus credenciales.
-- Credenciales de aplicación de Twitch (Client ID y Client Secret).
+- [Python](https://www.python.org/downloads/) 3.8 o superior (ver la guía de instalación más abajo).
+- Las librerías de `requirements.txt`: [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter), [discord.py](https://github.com/Rapptz/discord.py), [Requests](https://pypi.org/project/requests/) y [PyAutoGUI](https://pypi.org/project/PyAutoGUI/).
+- Windows, para el sonido al abrir un stream (`winsound`). En otros sistemas el bot funciona sin sonido.
+- Un bot de Discord y su token.
+- Credenciales de una aplicación de Twitch (Client ID y Client Secret).
 
 ## Instalación
 
-1. Clona este repositorio.
-2. Instala las dependencias:
+### Paso 1: instalar Python (Windows)
+
+Python recomienda instalarlo con el **Python Install Manager** (el instalador nuevo oficial):
+
+1. Abrí la página de [Python Install Manager en Microsoft Store](https://apps.microsoft.com/detail/9NQ7512CXL7T) (o abrí la app **Microsoft Store** y buscá "Python Install Manager") y tocá **Instalar** / **Obtener**.
+2. Abrí el menú Inicio, escribí `cmd` y abrí **Símbolo del sistema**.
+3. Instalá la última versión de Python con:
 
    ```sh
-   pip install -r requirements.txt
+   py install
    ```
+
+   Si te pregunta si querés agregar una carpeta al `PATH`, respondé que sí (`y`). Si te ofrece revisar la configuración, aceptá los cambios.
+4. Cerrá el Símbolo del sistema, abrilo de nuevo y comprobá que quedó instalado:
+
+   ```sh
+   python --version
+   python -m pip --version
+   ```
+
+   Tiene que aparecer algo como `Python 3.x.x` y `pip 2x.x ...`.
+
+**Alternativa: instalador clásico.** En [python.org/downloads/windows](https://www.python.org/downloads/windows/) descargá el **Windows installer (64-bit)** de una versión estable. En la primera pantalla marcá **Add python.exe to PATH** (abajo de todo) antes de tocar **Install Now**. Si no la marcás, los comandos `python` y `pip` no van a funcionar.
+
+**Si algo falla:**
+
+- *"python no se reconoce como un comando"*: cerrá y volvé a abrir el Símbolo del sistema. Si sigue igual, probá con `py` en lugar de `python` (por ejemplo `py -m pip install -r requirements.txt` y `py bot_discord.py`).
+- *Se abre la Microsoft Store al escribir `python`*: andá a **Configuración › Aplicaciones › Configuración avanzada de aplicaciones › Alias de ejecución de aplicaciones** y desactivá los alias `python.exe` y `python3.exe` que dicen "Instalador de aplicaciones".
+- *Ya tenías Python instalado de antes*: no hace falta reinstalarlo si `python --version` muestra 3.8 o superior.
+
+### Paso 2: descargar el proyecto
+
+- **Sin Git:** en la página del repositorio en GitHub, tocá **Code › Download ZIP** y descomprimí el archivo en una carpeta.
+- **Con Git:** `git clone https://github.com/LucasK55/MonitoreStreamTwitch.git`
+
+### Paso 3: instalar las dependencias
+
+En el Símbolo del sistema, entrá a la carpeta del proyecto e instalá las librerías:
+
+```sh
+cd ruta\a\MonitoreStreamTwitch
+python -m pip install -r requirements.txt
+```
 
 ## Uso
 
