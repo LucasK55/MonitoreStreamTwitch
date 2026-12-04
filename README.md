@@ -27,36 +27,33 @@ Este proyecto es un bot de Discord que monitorea una lista de canales de Twitch 
 2. Instala las dependencias:
 
    ```sh
-   pip install discord.py requests pyautogui
+   pip install -r requirements.txt
    ```
-
-3. Coloca tu archivo `sound.wav` en el directorio del proyecto.
-4. Configura tus credenciales de Discord y Twitch en el archivo `bot_discord2.py`.
 
 ## Uso
 
-Ejecuta el bot con:
+Ejecuta la interfaz con:
 
 ```sh
-python bot_discord2.py
+python bot_discord.py
 ```
 
-El bot se conectará a Discord y comenzará a monitorear los canales de Twitch especificados. Cuando detecte que un canal está en vivo, abrirá el stream y enviará el mensaje configurado en el chat.
+En la ventana podés:
 
-## Utilidad: pruebaCoordenadas.py
+- Cargar el token de Discord, el Client ID y el Client Secret de Twitch.
+- Escribir los canales a monitorear (uno por línea; también acepta links `https://www.twitch.tv/canal`).
+- Elegir el mensaje para el chat y el intervalo de verificación.
+- Usar **Capturar coordenadas**: tenés 5 segundos para poner el mouse sobre el campo de chat de Twitch (reemplaza al viejo `pruebaCoordenadas.py`).
+- **Iniciar** y **Detener** el bot, y ver todo lo que pasa en el panel de registro.
 
-Incluye un script llamado `pruebaCoordenadas.py` que te ayuda a obtener fácilmente las coordenadas exactas del campo de chat de Twitch en tu pantalla. Solo ejecuta el script, mueve el mouse al campo de chat y espera unos segundos; el script mostrará las coordenadas que puedes usar en la configuración del bot.
+La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch\config.json` (en Linux/Mac, `~/.config/MonitoreStreamTwitch/config.json`), nunca dentro del repositorio.
 
-```sh
-python pruebaCoordenadas.py
-```
-
-Esto facilita la personalización del bot para diferentes resoluciones y navegadores.
+En el [portal de desarrolladores de Discord](https://discord.com/developers/applications) tenés que activar **Message Content Intent** para que el bot lea los links que llegan con `@everyone`.
 
 ## Notas
 
-- Las coordenadas del chat de Twitch (`CHAT_CLICK_COORDS`) pueden necesitar ser ajustadas según tu resolución de pantalla y navegador.
-- Este bot está diseñado para sistemas Windows debido al uso de `winsound`.
+- Las coordenadas del chat dependen de tu resolución y navegador: volvé a capturarlas si cambiás de pantalla.
+- El sonido (`winsound`) solo funciona en Windows; en otros sistemas el bot funciona sin sonido.
 - No compartas tus tokens ni credenciales en público.
 
 ---

@@ -1,0 +1,274 @@
+"""Lógica del bot: Discord + monitoreo de Twitch.
+
+El bot corre en un hilo propio con su propio event loop, para que la
+ventana (Tkinter) no se congele. Todo lo que bloquea (requests, pyautogui,
+sonido) se ejecuta con asyncio.to_thread para no trabar el loop de Discord.
+"""
+
+import asyncio
+import logging
+import os
+import re
+import sys
+import threading
+import time
+import webbrowser
+from urllib.parse import urlparse
+
+import discord
+import requests
+
+log = logging.getLogger("bot")
+
+TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+TWITCH_STREAMS_URL = "https://api.twitch.tv/helix/streams"
+HTTP_TIMEOUT = 15
+
+
+def resource_path(name: str) -> str:
+    """Ruta a un archivo incluido junto al programa (también dentro de un .exe de PyInstaller)."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
+def is_twitch_url(url: str) -> bool:
+    """True solo si el dominio es realmente twitch.tv (no 'evil.com/?twitch.tv')."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme in ("http", "https") and (host == "twitch.tv" or host.endswith(".twitch.tv"))
+
+
+# ==========================
+# TWITCH
+# ==========================
+
+class TwitchAPI:
+    """Cliente mínimo de la API Helix con renovación automática del token."""
+
+    def __init__(self, client_id: str, client_secret: str):
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self._token = None
+        self._expires_at = 0.0
+        self.session = requests.Session()
+
+    def _refresh_token(self):
+        resp = self.session.post(
+            TWITCH_TOKEN_URL,
+            params={
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "grant_type": "client_credentials",
+            },
+            timeout=HTTP_TIMEOUT,
+        )
+        data = resp.json()
+        if resp.status_code != 200 or "access_token" not in data:
+            raise RuntimeError(f"No se pudo obtener el token de Twitch: {data.get('message', resp.status_code)}")
+        self._token = data["access_token"]
+        # Se renueva un minuto antes de que venza.
+        self._expires_at = time.time() + int(data.get("expires_in", 3600)) - 60
+        log.info("🔑 Token de Twitch obtenido.")
+
+    def _token_valid(self) -> bool:
+        return self._token is not None and time.time() < self._expires_at
+
+    def get_live_streams(self, channels):
+        """Devuelve {canal_en_minúsculas: datos_del_stream} para los canales en vivo."""
+        live = {}
+        # La API acepta hasta 100 user_login por consulta.
+        for i in range(0, len(channels), 100):
+            chunk = channels[i:i + 100]
+            for attempt in range(2):
+                if not self._token_valid():
+                    self._refresh_token()
+                resp = self.session.get(
+                    TWITCH_STREAMS_URL,
+                    headers={"Client-ID": self.client_id, "Authorization": f"Bearer {self._token}"},
+                    params=[("user_login", c) for c in chunk],
+                    timeout=HTTP_TIMEOUT,
+                )
+                if resp.status_code == 401 and attempt == 0:
+                    # Token vencido o revocado: se pide uno nuevo y se reintenta una vez.
+                    self._token = None
+                    continue
+                resp.raise_for_status()
+                for stream in resp.json().get("data", []):
+                    live[stream["user_login"].lower()] = stream
+                break
+        return live
+
+
+# ==========================
+# ACCIONES EN PANTALLA
+# ==========================
+
+def play_sound():
+    try:
+        import winsound
+    except ImportError:
+        return  # Solo disponible en Windows.
+    path = resource_path("sound.wav")
+    if os.path.exists(path):
+        winsound.PlaySound(path, winsound.SND_FILENAME)
+
+
+def open_stream_and_send_message(url, cfg, paste_text=None):
+    """Abre el stream y escribe el mensaje en el chat. Es bloqueante: llamar con to_thread."""
+    import pyautogui  # Import diferido: necesita una pantalla disponible.
+
+    log.info(f"🌐 Abriendo stream: {url}")
+    webbrowser.open(url)
+    if cfg.get("play_sound", True):
+        play_sound()
+    time.sleep(2.5)  # Espera a que cargue el navegador.
+
+    coords = cfg.get("chat_click_coords")
+    if not coords:
+        log.warning("⚠️ No hay coordenadas del chat configuradas; no se envía el mensaje.")
+        return
+    message = cfg.get("chat_message", "")
+    if not message:
+        return
+
+    pyautogui.click(int(coords[0]), int(coords[1]))
+    time.sleep(0.5)
+    if message.isascii() or paste_text is None:
+        pyautogui.typewrite(message, interval=0.05)
+    else:
+        # typewrite no escribe tildes ni ñ: se pega desde el portapapeles.
+        paste_text(message)
+        pyautogui.hotkey("ctrl", "v")
+    pyautogui.press("enter")
+    log.info("💬 Mensaje enviado al chat.")
+
+
+# ==========================
+# BOT
+# ==========================
+
+class BotRunner:
+    """Arranca y detiene el bot en un hilo aparte."""
+
+    def __init__(self, cfg: dict, paste_text=None, on_stopped=None):
+        self.cfg = dict(cfg)
+        self.paste_text = paste_text
+        self.on_stopped = on_stopped
+        self.loop = None
+        self.client = None
+        self.thread = None
+        # Evita que dos streams escriban en pantalla a la vez.
+        self._screen_lock = None
+
+    @property
+    def running(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self):
+        if self.running:
+            return
+        self.thread = threading.Thread(target=self._run, name="discord-bot", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        if self.loop and self.client and not self.loop.is_closed():
+            asyncio.run_coroutine_threadsafe(self.client.close(), self.loop)
+
+    # --- interno ---
+
+    def _run(self):
+        try:
+            asyncio.run(self._main())
+        except discord.LoginFailure:
+            log.error("❌ Token de Discord inválido.")
+        except discord.PrivilegedIntentsRequired:
+            log.error("❌ Activá 'Message Content Intent' en el portal de desarrolladores de Discord (Bot > Privileged Gateway Intents).")
+        except OSError as e:  # incluye errores de conexión de aiohttp
+            log.error(f"❌ No se pudo conectar a Discord. Revisá tu conexión a internet. ({e})")
+        except Exception as e:  # noqa: BLE001 - se muestra cualquier error en el panel
+            log.exception(f"❌ El bot se detuvo por un error: {e}")
+        finally:
+            log.info("⏹️ Bot detenido.")
+            if self.on_stopped:
+                self.on_stopped()
+
+    async def _main(self):
+        self.loop = asyncio.get_running_loop()
+        self._screen_lock = asyncio.Lock()
+
+        intents = discord.Intents.default()
+        intents.messages = True
+        intents.guilds = True
+        intents.message_content = True
+        client = discord.Client(intents=intents)
+        self.client = client
+        monitor_task = None
+
+        @client.event
+        async def on_ready():
+            nonlocal monitor_task
+            log.info(f"✅ Bot conectado como {client.user}")
+            # on_ready puede repetirse tras una reconexión: no duplicar el monitor.
+            if monitor_task is None or monitor_task.done():
+                monitor_task = asyncio.create_task(self._monitor_streams(client))
+
+        @client.event
+        async def on_message(message):
+            if message.author == client.user or not self.cfg.get("open_discord_links", True):
+                return
+            if "@everyone" not in message.content:
+                return
+            for url in re.findall(r"(https?://\S+)", message.content):
+                if is_twitch_url(url):
+                    log.info(f"📨 Link de Twitch recibido en Discord: {url}")
+                    await self._open(url)
+                else:
+                    log.warning(f"⚠️ Enlace ignorado por seguridad: {url}")
+
+        try:
+            async with client:
+                await client.start(self.cfg["discord_token"])
+        finally:
+            if monitor_task:
+                monitor_task.cancel()
+
+    async def _open(self, url):
+        async with self._screen_lock:
+            await asyncio.to_thread(open_stream_and_send_message, url, self.cfg, self.paste_text)
+
+    async def _monitor_streams(self, client):
+        channels = [c.strip().lower() for c in self.cfg.get("twitch_channels", []) if c.strip()]
+        if not channels:
+            log.warning("⚠️ No hay canales de Twitch configurados; solo se escucharán links de Discord.")
+            return
+        if not (self.cfg.get("twitch_client_id") and self.cfg.get("twitch_client_secret")):
+            log.warning("⚠️ Faltan Client ID / Secret de Twitch; no se monitorean canales.")
+            return
+
+        twitch = TwitchAPI(self.cfg["twitch_client_id"], self.cfg["twitch_client_secret"])
+        interval = max(10, int(self.cfg.get("check_interval", 60)))
+        notified = set()
+        log.info(f"👀 Monitoreando {len(channels)} canal(es) cada {interval} s.")
+
+        while not client.is_closed():
+            try:
+                live = await asyncio.to_thread(twitch.get_live_streams, channels)
+            except Exception as e:  # noqa: BLE001 - red caída, credenciales malas, etc.
+                log.error(f"❌ Error consultando Twitch: {e}")
+                live = None
+
+            if live is not None:
+                for channel in channels:
+                    stream = live.get(channel)
+                    if stream and channel not in notified:
+                        notified.add(channel)
+                        log.info(f"🔴 {channel} está EN VIVO: {stream.get('title', '')}")
+                        await self._open(f"https://www.twitch.tv/{channel}")
+                    elif not stream and channel in notified:
+                        notified.discard(channel)
+                        log.info(f"⚫ {channel} terminó el stream.")
+
+            await asyncio.sleep(interval)
