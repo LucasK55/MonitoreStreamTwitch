@@ -71,7 +71,7 @@ class TwitchAPI:
         self._token = data["access_token"]
         # Se renueva un minuto antes de que venza.
         self._expires_at = time.time() + int(data.get("expires_in", 3600)) - 60
-        log.info("🔑 Token de Twitch obtenido.")
+        log.info("Token de Twitch obtenido.")
 
     def _token_valid(self) -> bool:
         return self._token is not None and time.time() < self._expires_at
@@ -120,7 +120,7 @@ def open_stream_and_send_message(url, cfg, paste_text=None):
     """Abre el stream y escribe el mensaje en el chat. Es bloqueante: llamar con to_thread."""
     import pyautogui  # Import diferido: necesita una pantalla disponible.
 
-    log.info(f"🌐 Abriendo stream: {url}")
+    log.info(f"Abriendo stream: {url}")
     webbrowser.open(url)
     if cfg.get("play_sound", True):
         play_sound()
@@ -128,7 +128,7 @@ def open_stream_and_send_message(url, cfg, paste_text=None):
 
     coords = cfg.get("chat_click_coords")
     if not coords:
-        log.warning("⚠️ No hay coordenadas del chat configuradas; no se envía el mensaje.")
+        log.warning("No hay coordenadas del chat configuradas; no se envía el mensaje.")
         return
     message = cfg.get("chat_message", "")
     if not message:
@@ -143,7 +143,7 @@ def open_stream_and_send_message(url, cfg, paste_text=None):
         paste_text(message)
         pyautogui.hotkey("ctrl", "v")
     pyautogui.press("enter")
-    log.info("💬 Mensaje enviado al chat.")
+    log.info("Mensaje enviado al chat.")
 
 
 # ==========================
@@ -153,10 +153,13 @@ def open_stream_and_send_message(url, cfg, paste_text=None):
 class BotRunner:
     """Arranca y detiene el bot en un hilo aparte."""
 
-    def __init__(self, cfg: dict, paste_text=None, on_stopped=None):
+    def __init__(self, cfg: dict, paste_text=None, on_stopped=None, on_event=None):
         self.cfg = dict(cfg)
         self.paste_text = paste_text
         self.on_stopped = on_stopped
+        # on_event(tipo, datos): "connected" (nombre del bot) y "live" (set de canales en vivo).
+        # Se llama desde el hilo del bot.
+        self.on_event = on_event
         self.loop = None
         self.client = None
         self.thread = None
@@ -173,6 +176,17 @@ class BotRunner:
         self.thread = threading.Thread(target=self._run, name="discord-bot", daemon=True)
         self.thread.start()
 
+    def update_config(self, cfg: dict):
+        """Aplica cambios en caliente (canales, mensaje, coordenadas, intervalo)."""
+        self.cfg = dict(cfg)
+
+    def _emit(self, kind, data):
+        if self.on_event:
+            try:
+                self.on_event(kind, data)
+            except Exception:  # noqa: BLE001
+                log.debug("on_event falló", exc_info=True)
+
     def stop(self):
         if self.loop and self.client and not self.loop.is_closed():
             asyncio.run_coroutine_threadsafe(self.client.close(), self.loop)
@@ -183,15 +197,15 @@ class BotRunner:
         try:
             asyncio.run(self._main())
         except discord.LoginFailure:
-            log.error("❌ Token de Discord inválido.")
+            log.error("Token de Discord inválido.")
         except discord.PrivilegedIntentsRequired:
-            log.error("❌ Activá 'Message Content Intent' en el portal de desarrolladores de Discord (Bot > Privileged Gateway Intents).")
+            log.error("Activá 'Message Content Intent' en el portal de desarrolladores de Discord (Bot > Privileged Gateway Intents).")
         except OSError as e:  # incluye errores de conexión de aiohttp
-            log.error(f"❌ No se pudo conectar a Discord. Revisá tu conexión a internet. ({e})")
+            log.error(f"No se pudo conectar a Discord. Revisá tu conexión a internet. ({e})")
         except Exception as e:  # noqa: BLE001 - se muestra cualquier error en el panel
-            log.exception(f"❌ El bot se detuvo por un error: {e}")
+            log.exception(f"El bot se detuvo por un error: {e}")
         finally:
-            log.info("⏹️ Bot detenido.")
+            log.info("Bot detenido.")
             if self.on_stopped:
                 self.on_stopped()
 
@@ -210,7 +224,8 @@ class BotRunner:
         @client.event
         async def on_ready():
             nonlocal monitor_task
-            log.info(f"✅ Bot conectado como {client.user}")
+            log.info(f"Bot conectado como {client.user}")
+            self._emit("connected", str(client.user))
             # on_ready puede repetirse tras una reconexión: no duplicar el monitor.
             if monitor_task is None or monitor_task.done():
                 monitor_task = asyncio.create_task(self._monitor_streams(client))
@@ -223,10 +238,10 @@ class BotRunner:
                 return
             for url in re.findall(r"(https?://\S+)", message.content):
                 if is_twitch_url(url):
-                    log.info(f"📨 Link de Twitch recibido en Discord: {url}")
+                    log.info(f"Link de Twitch recibido en Discord: {url}")
                     await self._open(url)
                 else:
-                    log.warning(f"⚠️ Enlace ignorado por seguridad: {url}")
+                    log.warning(f"Enlace ignorado por seguridad: {url}")
 
         try:
             async with client:
@@ -239,36 +254,46 @@ class BotRunner:
         async with self._screen_lock:
             await asyncio.to_thread(open_stream_and_send_message, url, self.cfg, self.paste_text)
 
+    def _channels(self):
+        return [c.strip().lower() for c in self.cfg.get("twitch_channels", []) if c.strip()]
+
     async def _monitor_streams(self, client):
-        channels = [c.strip().lower() for c in self.cfg.get("twitch_channels", []) if c.strip()]
-        if not channels:
-            log.warning("⚠️ No hay canales de Twitch configurados; solo se escucharán links de Discord.")
-            return
         if not (self.cfg.get("twitch_client_id") and self.cfg.get("twitch_client_secret")):
-            log.warning("⚠️ Faltan Client ID / Secret de Twitch; no se monitorean canales.")
+            log.warning("Faltan Client ID / Secret de Twitch; no se monitorean canales.")
             return
 
         twitch = TwitchAPI(self.cfg["twitch_client_id"], self.cfg["twitch_client_secret"])
-        interval = max(10, int(self.cfg.get("check_interval", 60)))
         notified = set()
-        log.info(f"👀 Monitoreando {len(channels)} canal(es) cada {interval} s.")
+        last = None
 
         while not client.is_closed():
-            try:
-                live = await asyncio.to_thread(twitch.get_live_streams, channels)
-            except Exception as e:  # noqa: BLE001 - red caída, credenciales malas, etc.
-                log.error(f"❌ Error consultando Twitch: {e}")
-                live = None
+            channels = self._channels()
+            interval = max(10, int(self.cfg.get("check_interval", 60)))
+            if (len(channels), interval) != last:
+                last = (len(channels), interval)
+                if channels:
+                    log.info(f"Monitoreando {len(channels)} canal(es) cada {interval} s.")
+                else:
+                    log.warning("No hay canales de Twitch configurados.")
+
+            live = None
+            if channels:
+                try:
+                    live = await asyncio.to_thread(twitch.get_live_streams, channels)
+                except Exception as e:  # noqa: BLE001 - red caída, credenciales malas, etc.
+                    log.error(f"Error consultando Twitch: {e}")
 
             if live is not None:
+                notified &= set(channels)  # olvida canales que se quitaron
+                self._emit("live", {c: live[c].get("title", "") for c in channels if c in live})
                 for channel in channels:
                     stream = live.get(channel)
                     if stream and channel not in notified:
                         notified.add(channel)
-                        log.info(f"🔴 {channel} está EN VIVO: {stream.get('title', '')}")
+                        log.info(f"{channel} está EN VIVO: {stream.get('title', '')}")
                         await self._open(f"https://www.twitch.tv/{channel}")
                     elif not stream and channel in notified:
                         notified.discard(channel)
-                        log.info(f"⚫ {channel} terminó el stream.")
+                        log.info(f"{channel} terminó el stream.")
 
             await asyncio.sleep(interval)

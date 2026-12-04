@@ -38,13 +38,13 @@ Ejecuta la interfaz con:
 python bot_discord.py
 ```
 
-En la ventana podés:
+La ventana tiene tres secciones:
 
-- Cargar el token de Discord, el Client ID y el Client Secret de Twitch.
-- Escribir los canales a monitorear (uno por línea; también acepta links `https://www.twitch.tv/canal`).
-- Elegir el mensaje para el chat y el intervalo de verificación.
-- Usar **Capturar coordenadas**: tenés 5 segundos para poner el mouse sobre el campo de chat de Twitch (reemplaza al viejo `pruebaCoordenadas.py`).
-- **Iniciar** y **Detener** el bot, y ver todo lo que pasa en el panel de registro.
+- **Panel:** botones Iniciar/Detener, estado del bot, lista de canales (con indicador **EN VIVO**; se agregan escribiendo el nombre o pegando el link) y el registro de actividad.
+- **Cuentas:** token de Discord, Client ID y Client Secret de Twitch.
+- **Chat y opciones:** mensaje para el chat, posición del chat con el botón **Capturar posición** (reemplaza al viejo `pruebaCoordenadas.py`), intervalo de verificación, sonido y links de Discord.
+
+Los cambios se guardan solos y se aplican aunque el bot esté corriendo (salvo las claves, que requieren reiniciarlo).
 
 La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch\config.json` (en Linux/Mac, `~/.config/MonitoreStreamTwitch/config.json`), nunca dentro del repositorio.
 
