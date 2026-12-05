@@ -1,0 +1,48 @@
+name: Compilar ejecutable de Windows
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Compilar con PyInstaller
+        run: .\build_exe.bat
+
+      - name: Probar que el ejecutable arranca
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\StreamMonitor.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { Write-Error "El ejecutable se cerró con código $($p.ExitCode)"; exit 1 }
+          Stop-Process -Id $p.Id -Force
+          Write-Host "El ejecutable arrancó correctamente."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamMonitor-windows
+          path: dist/StreamMonitor.exe
+
+      - name: Publicar release (solo con tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/StreamMonitor.exe --title "${{ github.ref_name }}" --generate-notes

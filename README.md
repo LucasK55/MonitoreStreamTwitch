@@ -10,6 +10,15 @@ Este proyecto es un bot de Discord que monitorea una lista de canales de Twitch 
 - Ignora enlaces que no sean de Twitch por seguridad.
 - Reproduce un sonido al abrir un stream.
 
+## Descarga rápida (sin instalar Python)
+
+1. Andá a la sección **Releases** del repositorio (o a **Actions › Compilar ejecutable de Windows ›** la última ejecución › **Artifacts**) y descargá `StreamMonitor.exe`.
+2. Ponelo en cualquier carpeta y abrilo con doble clic.
+3. La primera vez, Windows puede mostrar **"Windows protegió su PC"** porque el programa no está firmado. Tocá **Más información › Ejecutar de todas formas**.
+4. Cargá tus claves en **Cuentas** y listo. La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch`, así que podés reemplazar el `.exe` por una versión nueva sin perderla.
+
+Para llevarlo a otra PC solo copiás `StreamMonitor.exe` (las claves no viajan con el archivo: hay que cargarlas de nuevo en esa PC).
+
 ## Requisitos
 
 - [Python](https://www.python.org/downloads/) 3.8 o superior (ver la guía de instalación más abajo).
@@ -63,6 +72,15 @@ En el Símbolo del sistema, entrá a la carpeta del proyecto e instalá las libr
 cd ruta\a\MonitoreStreamTwitch
 python -m pip install -r requirements.txt
 ```
+
+### Compilar el .exe vos mismo (opcional)
+
+```sh
+python -m pip install pyinstaller
+build_exe.bat
+```
+
+El ejecutable queda en `dist\StreamMonitor.exe`. Cada push a GitHub también lo compila automáticamente (pestaña **Actions**), y al crear un tag `v*` (por ejemplo `v2.0`) se publica como Release.
 
 ## Uso
 

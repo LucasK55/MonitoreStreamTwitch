@@ -5,6 +5,7 @@ Ejecutar con:  python bot_discord.py
 
 import logging
 import queue
+import sys
 import threading
 import time
 import tkinter.font as tkfont
@@ -12,7 +13,7 @@ import webbrowser
 
 import customtkinter as ctk
 
-from bot_core import BotRunner
+from bot_core import BotRunner, resource_path
 from config_store import config_path, load_config, save_config
 
 CAPTURE_SECONDS = 5
@@ -63,6 +64,9 @@ class App(ctk.CTk):
         self.title("Stream Monitor")
         self.geometry("1000x660")
         self.minsize(900, 600)
+        if sys.platform == "win32":
+            # CustomTkinter pone su propio ícono al arrancar: se reemplaza después.
+            self.after(250, self._set_icon)
 
         self.ui_font = pick_font("Segoe UI", "Inter", "Helvetica Neue", "Arial")
         self.mono_font = pick_font("Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Courier New")
@@ -100,6 +104,12 @@ class App(ctk.CTk):
         logging.info(f"Configuración: {config_path()}")
         if not self.cfg["discord_token"]:
             logging.info("Primero cargá tus claves en la sección Cuentas.")
+
+    def _set_icon(self):
+        try:
+            self.iconbitmap(resource_path("icon.ico"))
+        except Exception:  # noqa: BLE001 - el ícono es solo estético
+            pass
 
     def F(self, size=13, weight="normal"):
         return ctk.CTkFont(self.ui_font, size, weight)
