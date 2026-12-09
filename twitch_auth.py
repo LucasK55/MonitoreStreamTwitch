@@ -25,7 +25,7 @@ log = logging.getLogger("bot")
 
 # Client ID de la app pública "Stream Monitor" registrada en https://dev.twitch.tv/console/apps
 # (tipo de cliente: Público). No es secreto: puede ir en el código.
-TWITCH_PUBLIC_CLIENT_ID = ""
+TWITCH_PUBLIC_CLIENT_ID = "ww9akdc6hr1f4w8c6fj41efkkys8du"
 
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
