@@ -18,6 +18,8 @@ from urllib.parse import urlparse
 import discord
 import requests
 
+from twitch_auth import AuthError
+
 log = logging.getLogger("bot")
 
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
@@ -45,36 +47,41 @@ def is_twitch_url(url: str) -> bool:
 # TWITCH
 # ==========================
 
-class TwitchAPI:
-    """Cliente mínimo de la API Helix con renovación automática del token."""
+class AppToken:
+    """Token "de aplicación" (Client ID + Client Secret). Modo avanzado / compatibilidad."""
 
-    def __init__(self, client_id: str, client_secret: str):
+    def __init__(self, client_id: str, client_secret: str, session):
         self.client_id = client_id
         self.client_secret = client_secret
+        self.session = session
         self._token = None
         self._expires_at = 0.0
-        self.session = requests.Session()
 
-    def _refresh_token(self):
-        resp = self.session.post(
-            TWITCH_TOKEN_URL,
-            params={
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
-                "grant_type": "client_credentials",
-            },
-            timeout=HTTP_TIMEOUT,
-        )
-        data = resp.json()
-        if resp.status_code != 200 or "access_token" not in data:
-            raise RuntimeError(f"No se pudo obtener el token de Twitch: {data.get('message', resp.status_code)}")
-        self._token = data["access_token"]
-        # Se renueva un minuto antes de que venza.
-        self._expires_at = time.time() + int(data.get("expires_in", 3600)) - 60
-        log.info("Token de Twitch obtenido.")
+    def access_token(self, force_refresh=False):
+        if force_refresh or self._token is None or time.time() > self._expires_at:
+            resp = self.session.post(
+                TWITCH_TOKEN_URL,
+                params={"client_id": self.client_id, "client_secret": self.client_secret,
+                        "grant_type": "client_credentials"},
+                timeout=HTTP_TIMEOUT,
+            )
+            data = resp.json()
+            if resp.status_code != 200 or "access_token" not in data:
+                raise RuntimeError(f"No se pudo obtener el token de Twitch: {data.get('message', resp.status_code)}")
+            self._token = data["access_token"]
+            # Se renueva un minuto antes de que venza.
+            self._expires_at = time.time() + int(data.get("expires_in", 3600)) - 60
+            log.info("Token de Twitch obtenido.")
+        return self._token
 
-    def _token_valid(self) -> bool:
-        return self._token is not None and time.time() < self._expires_at
+
+class TwitchAPI:
+    """Cliente mínimo de la API Helix. El token lo da un proveedor con access_token(force_refresh)."""
+
+    def __init__(self, client_id: str, token_provider, session=None):
+        self.client_id = client_id
+        self.tokens = token_provider
+        self.session = session or requests.Session()
 
     def get_live_streams(self, channels):
         """Devuelve {canal_en_minúsculas: datos_del_stream} para los canales en vivo."""
@@ -83,17 +90,15 @@ class TwitchAPI:
         for i in range(0, len(channels), 100):
             chunk = channels[i:i + 100]
             for attempt in range(2):
-                if not self._token_valid():
-                    self._refresh_token()
+                token = self.tokens.access_token(force_refresh=attempt > 0)
                 resp = self.session.get(
                     TWITCH_STREAMS_URL,
-                    headers={"Client-ID": self.client_id, "Authorization": f"Bearer {self._token}"},
+                    headers={"Client-ID": self.client_id, "Authorization": f"Bearer {token}"},
                     params=[("user_login", c) for c in chunk],
                     timeout=HTTP_TIMEOUT,
                 )
                 if resp.status_code == 401 and attempt == 0:
-                    # Token vencido o revocado: se pide uno nuevo y se reintenta una vez.
-                    self._token = None
+                    # Token vencido o revocado: se renueva y se reintenta una vez.
                     continue
                 resp.raise_for_status()
                 for stream in resp.json().get("data", []):
@@ -153,8 +158,9 @@ def open_stream_and_send_message(url, cfg, paste_text=None):
 class BotRunner:
     """Arranca y detiene el bot en un hilo aparte."""
 
-    def __init__(self, cfg: dict, paste_text=None, on_stopped=None, on_event=None):
+    def __init__(self, cfg: dict, paste_text=None, on_stopped=None, on_event=None, twitch_auth=None):
         self.cfg = dict(cfg)
+        self.twitch_auth = twitch_auth
         self.paste_text = paste_text
         self.on_stopped = on_stopped
         # on_event(tipo, datos): "connected" (nombre del bot) y "live" (set de canales en vivo).
@@ -254,15 +260,23 @@ class BotRunner:
         async with self._screen_lock:
             await asyncio.to_thread(open_stream_and_send_message, url, self.cfg, self.paste_text)
 
+    def _make_twitch_api(self):
+        session = requests.Session()
+        auth = self.twitch_auth
+        if auth is not None and auth.connected:
+            log.info(f"Twitch conectado como {auth.login or 'tu cuenta'}.")
+            return TwitchAPI(auth.client_id, auth, session)
+        cid, secret = self.cfg.get("twitch_client_id"), self.cfg.get("twitch_client_secret")
+        if cid and secret:
+            return TwitchAPI(cid, AppToken(cid, secret, session), session)
+        return None
+
     def _channels(self):
         return [c.strip().lower() for c in self.cfg.get("twitch_channels", []) if c.strip()]
 
     async def _monitor_streams(self, client):
-        if not (self.cfg.get("twitch_client_id") and self.cfg.get("twitch_client_secret")):
-            log.warning("Faltan Client ID / Secret de Twitch; no se monitorean canales.")
-            return
-
-        twitch = TwitchAPI(self.cfg["twitch_client_id"], self.cfg["twitch_client_secret"])
+        twitch = None
+        warned = False
         notified = set()
         last = None
 
@@ -276,10 +290,24 @@ class BotRunner:
                 else:
                     log.warning("No hay canales de Twitch configurados.")
 
+            if twitch is None:
+                twitch = self._make_twitch_api()
+                if twitch is None:
+                    if not warned:
+                        log.warning("Twitch no está conectado: conectá tu cuenta en Cuentas para monitorear canales.")
+                        warned = True
+                    await asyncio.sleep(5)
+                    continue
+                warned = False
+
             live = None
             if channels:
                 try:
                     live = await asyncio.to_thread(twitch.get_live_streams, channels)
+                except AuthError as e:
+                    log.error(str(e))
+                    self._emit("twitch_auth_lost", None)
+                    twitch = None
                 except Exception as e:  # noqa: BLE001 - red caída, credenciales malas, etc.
                     log.error(f"Error consultando Twitch: {e}")
 
