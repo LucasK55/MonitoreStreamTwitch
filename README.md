@@ -15,7 +15,23 @@ Este proyecto es un bot de Discord que monitorea una lista de canales de Twitch 
 1. Andá a la sección **Releases** del repositorio (o a **Actions › Compilar ejecutable de Windows ›** la última ejecución › **Artifacts**) y descargá `StreamMonitor.exe`.
 2. Ponelo en cualquier carpeta y abrilo con doble clic.
 3. La primera vez, Windows puede mostrar **"Windows protegió su PC"** porque el programa no está firmado. Tocá **Más información › Ejecutar de todas formas**.
-4. Cargá tus claves en **Cuentas** y listo. La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch`, así que podés reemplazar el `.exe` por una versión nueva sin perderla.
+4. En **Cuentas**, cargá el token de tu bot de Discord y tocá **Conectar con Twitch**. ### Conectar con Twitch
+
+1. En **Cuentas**, tocá **Conectar con Twitch**.
+2. Se abre `twitch.tv/activate` en el navegador y la app muestra un código.
+3. Escribí el código en esa página (o confirmalo si ya aparece) y tocá **Autorizar**.
+4. La app muestra **Conectado como tu_usuario**. La sesión se renueva sola; si no usás la app por más de 30 días, Twitch pide conectar de nuevo.
+
+La app no necesita ningún Client Secret: usa una aplicación de Twitch de tipo **Público**, cuyo Client ID va dentro del programa (no es un dato secreto). Para usar tu propia app de Twitch, abrí **Opciones avanzadas** en Cuentas.
+
+#### Para quien publica la app: registrar el Client ID público
+
+1. Entrá a la [consola de desarrolladores de Twitch](https://dev.twitch.tv/console/apps) y tocá **Registrar tu aplicación**.
+2. Nombre: por ejemplo `Stream Monitor`. URL de redireccionamiento de OAuth: `http://localhost` (no se usa, pero es obligatoria). Categoría: **Application Integration**.
+3. En **Tipo de cliente** elegí **Público** y guardá.
+4. Copiá el **Client ID** en `TWITCH_PUBLIC_CLIENT_ID` dentro de `twitch_auth.py` y recompilá el `.exe`.
+
+La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch`, así que podés reemplazar el `.exe` por una versión nueva sin perderla.
 
 Para llevarlo a otra PC solo copiás `StreamMonitor.exe` (las claves no viajan con el archivo: hay que cargarlas de nuevo en esa PC).
 
@@ -25,7 +41,7 @@ Para llevarlo a otra PC solo copiás `StreamMonitor.exe` (las claves no viajan c
 - Las librerías de `requirements.txt`: [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter), [discord.py](https://github.com/Rapptz/discord.py), [Requests](https://pypi.org/project/requests/) y [PyAutoGUI](https://pypi.org/project/PyAutoGUI/).
 - Windows, para el sonido al abrir un stream (`winsound`). En otros sistemas el bot funciona sin sonido.
 - Un bot de Discord y su token.
-- Credenciales de una aplicación de Twitch (Client ID y Client Secret).
+- Una cuenta de Twitch (se conecta desde la app con **Conectar con Twitch**; no hace falta crear claves).
 
 ## Instalación
 
@@ -93,12 +109,12 @@ python bot_discord.py
 La ventana tiene tres secciones:
 
 - **Panel:** botones Iniciar/Detener, estado del bot, lista de canales (con indicador **EN VIVO**; se agregan escribiendo el nombre o pegando el link) y el registro de actividad.
-- **Cuentas:** token de Discord, Client ID y Client Secret de Twitch.
+- **Cuentas:** token de Discord y botón **Conectar con Twitch**.
 - **Chat y opciones:** mensaje para el chat, posición del chat con el botón **Capturar posición** (reemplaza al viejo `pruebaCoordenadas.py`), intervalo de verificación, sonido y links de Discord.
 
 Los cambios se guardan solos y se aplican aunque el bot esté corriendo (salvo las claves, que requieren reiniciarlo).
 
-La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch\config.json` (en Linux/Mac, `~/.config/MonitoreStreamTwitch/config.json`), nunca dentro del repositorio.
+La configuración se guarda en `%APPDATA%\MonitoreStreamTwitch\config.json` y la sesión de Twitch en `twitch_auth.json` (en Linux/Mac, `~/.config/MonitoreStreamTwitch/config.json`), nunca dentro del repositorio.
 
 En el [portal de desarrolladores de Discord](https://discord.com/developers/applications) tenés que activar **Message Content Intent** para que el bot lea los links que llegan con `@everyone`.
 
@@ -109,5 +125,5 @@ En el [portal de desarrolladores de Discord](https://discord.com/developers/appl
 - No compartas tus tokens ni credenciales en público.
 
 ---
-
+[LINK DESCARGA EXECUTABLE](https://github.com/LucasK55/MonitoreStreamTwitch/actions/runs/48209209978/artifacts/16239028373)
 ¡Contribuciones y sugerencias son bienvenidas!
