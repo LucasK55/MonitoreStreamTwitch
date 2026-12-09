@@ -67,10 +67,11 @@ class AnimatedButton(ctk.CTkButton):
         self._flash = flash_color or mix(hover_color, "#ffffff", 0.25)
         self._current = fg_color
         self._inside = False
-        self.bind("<Enter>", self._on_enter)
-        self.bind("<Leave>", self._on_leave)
-        self.bind("<ButtonPress-1>", self._on_press)
-        self.bind("<ButtonRelease-1>", self._on_release)
+        # Ojo: CTkButton ya usa _on_enter/_on_leave/_on_release internamente (el clic llama a
+        # command desde _on_release). Por eso estos métodos tienen nombres propios.
+        self.bind("<Enter>", self._anim_enter)
+        self.bind("<Leave>", self._anim_leave)
+        self.bind("<ButtonPress-1>", self._anim_press)
 
     def _anim_to(self, color, duration=140):
         start = self._current if self._current != "transparent" else self._parent_bg()
@@ -97,16 +98,16 @@ class AnimatedButton(ctk.CTkButton):
     def _enabled(self):
         return self.cget("state") != "disabled"
 
-    def _on_enter(self, _e=None):
+    def _anim_enter(self, _e=None):
         if not self._inside and self._enabled():
             self._inside = True
             self._anim_to(self._hover_c)
 
-    def _on_leave(self, _e=None):
+    def _anim_leave(self, _e=None):
         # Pasar del fondo al texto del botón dispara Leave+Enter: se verifica dónde quedó el mouse.
-        self.after(15, self._check_leave)
+        self.after(15, self._anim_check_leave)
 
-    def _check_leave(self):
+    def _anim_check_leave(self):
         try:
             x, y = self.winfo_pointerxy()
             w = self.winfo_containing(x, y)
@@ -118,13 +119,10 @@ class AnimatedButton(ctk.CTkButton):
             self._inside = False
             self._anim_to(self._base, 220)
 
-    def _on_press(self, _e=None):
+    def _anim_press(self, _e=None):
         if self._enabled():
             Tween.color(self, "fg_color", self._flash, self._hover_c, 260)
             self._current = self._hover_c
-
-    def _on_release(self, _e=None):
-        pass
 
     def set_colors(self, base, hover=None, animate=True):
         """Cambia el color base (por ejemplo al activar/desactivar). Con transición."""
@@ -170,6 +168,7 @@ class Pulser:
 def slide_in(widget, duration=200, offset=40):
     """Muestra un widget con place() deslizándolo desde la derecha."""
     t0 = time.perf_counter()
+    cancel_slide(widget)
 
     def step():
         t = min(1.0, (time.perf_counter() - t0) * 1000 / duration)
@@ -178,6 +177,19 @@ def slide_in(widget, duration=200, offset=40):
         except Exception:  # noqa: BLE001
             return
         if t < 1.0:
-            widget.after(FRAME_MS, step)
+            widget._slide_job = widget.after(FRAME_MS, step)
+        else:
+            widget._slide_job = None
 
     step()
+
+
+def cancel_slide(widget):
+    """Corta un deslizamiento en curso (si no, podría volver a mostrar una página ya oculta)."""
+    job = getattr(widget, "_slide_job", None)
+    if job:
+        try:
+            widget.after_cancel(job)
+        except Exception:  # noqa: BLE001
+            pass
+    widget._slide_job = None

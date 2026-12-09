@@ -12,11 +12,12 @@ import tkinter.font as tkfont
 import webbrowser
 
 import customtkinter as ctk
+import requests
 
 from bot_core import BotRunner, resource_path
 from config_store import config_path, load_config, save_config
 from twitch_auth import TWITCH_PUBLIC_CLIENT_ID, AuthError, DeviceFlowPending, TwitchAuth
-from ui_anim import AnimatedButton, Pulser, Tween, mix, slide_in
+from ui_anim import AnimatedButton, Pulser, Tween, cancel_slide, mix, slide_in
 
 CAPTURE_SECONDS = 5
 APP_VERSION = "2.1"
@@ -150,6 +151,7 @@ class App(ctk.CTk):
         for n, page in self.pages.items():
             active = n == name
             if not active:
+                cancel_slide(page)
                 page.place_forget()
             self.nav[n].set_colors(PURPLE if active else CARD, PURPLE_HOVER if active else FIELD_HOVER,
                                    animate=self._current_page is not None)
@@ -726,8 +728,15 @@ class App(ctk.CTk):
 
     def _on_twitch_error(self, e):
         self._refresh_twitch_account()
-        msg = str(e) if isinstance(e, AuthError) else f"No se pudo conectar con Twitch: {e}"
-        logging.error(msg)
+        if isinstance(e, AuthError):
+            msg = str(e)
+        elif isinstance(e, requests.RequestException):
+            msg = "No se pudo conectar con Twitch. Revisá tu conexión a internet."
+            logging.error(f"{msg} ({e})")
+        else:
+            msg = f"No se pudo conectar con Twitch: {e}"
+        if not isinstance(e, requests.RequestException):
+            logging.error(msg)
         self.tw_status.configure(text=msg, text_color="#FF5C5C")
 
     def _disconnect_twitch(self):
