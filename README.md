@@ -125,5 +125,5 @@ En el [portal de desarrolladores de Discord](https://discord.com/developers/appl
 - No compartas tus tokens ni credenciales en público.
 
 ---
-
+[LINK DESCARGA EXECUTABLE](https://github.com/LucasK55/MonitoreStreamTwitch/actions/runs/48209209978/artifacts/16239028373)
 ¡Contribuciones y sugerencias son bienvenidas!
