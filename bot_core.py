@@ -25,6 +25,9 @@ log = logging.getLogger("bot")
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 TWITCH_STREAMS_URL = "https://api.twitch.tv/helix/streams"
 HTTP_TIMEOUT = 15
+# Segundos que vale un aviso sin que la API de Twitch confirme que el canal sigue en vivo.
+# La API suele enterarse unos minutos después que Discord.
+ALERT_TTL = 15 * 60
 
 
 def resource_path(name: str) -> str:
@@ -41,6 +44,16 @@ def is_twitch_url(url: str) -> bool:
         return False
     host = (parsed.hostname or "").lower()
     return parsed.scheme in ("http", "https") and (host == "twitch.tv" or host.endswith(".twitch.tv"))
+
+
+def channel_from_url(url: str):
+    """Canal (en minúsculas) de un link a un canal de Twitch; None si es un clip, un video, etc."""
+    parsed = urlparse(url)
+    if (parsed.hostname or "").lower() not in ("twitch.tv", "www.twitch.tv", "m.twitch.tv"):
+        return None
+    # En Discord el link puede venir pegado a signos: <link>, **link**, (link).
+    match = re.fullmatch(r"/([A-Za-z0-9_]{1,25})/?[^\w/]*", parsed.path)
+    return match.group(1).lower() if match else None
 
 
 # ==========================
@@ -155,6 +168,47 @@ def open_stream_and_send_message(url, cfg, paste_text=None):
 # BOT
 # ==========================
 
+class StreamAlerts:
+    """Streams ya abiertos, sin importar si avisó Discord o Twitch: el primer aviso gana."""
+
+    def __init__(self):
+        self._seen = {}  # canal -> último momento en que se lo supo en vivo
+        self._confirmed = set()  # canales que la API ya mostró en vivo
+
+    @property
+    def channels(self):
+        return list(self._seen)
+
+    def claim(self, channel, ttl, confirmed=False):
+        """True si hay que abrir el stream; False si ya se abrió por el otro aviso."""
+        now = time.time()
+        if channel in self._seen and now - self._seen[channel] < ttl:
+            return False
+        self._seen[channel] = now
+        if confirmed:
+            self._confirmed.add(channel)
+        else:
+            self._confirmed.discard(channel)
+        return True
+
+    def update(self, live, ttl):
+        """Aplica una respuesta de la API y devuelve los canales que terminaron el stream."""
+        now = time.time()
+        ended = []
+        for channel, seen in list(self._seen.items()):
+            if channel in live:
+                self._seen[channel] = now
+                self._confirmed.add(channel)
+            elif channel in self._confirmed:
+                ended.append(channel)
+                self._confirmed.discard(channel)
+                del self._seen[channel]
+            elif now - seen >= ttl:
+                # Avisó Discord pero la API nunca lo confirmó.
+                del self._seen[channel]
+        return ended
+
+
 class BotRunner:
     """Arranca y detiene el bot en un hilo aparte."""
 
@@ -169,6 +223,7 @@ class BotRunner:
         self.loop = None
         self.client = None
         self.thread = None
+        self._alerts = StreamAlerts()
         # Evita que dos streams escriban en pantalla a la vez.
         self._screen_lock = None
 
@@ -245,7 +300,13 @@ class BotRunner:
             for url in re.findall(r"(https?://\S+)", message.content):
                 if is_twitch_url(url):
                     log.info(f"Link de Twitch recibido en Discord: {url}")
-                    await self._open(url)
+                    channel = channel_from_url(url)
+                    if channel is None:
+                        await self._open(url)
+                    elif self._alerts.claim(channel, self._alert_ttl()):
+                        await self._open(f"https://www.twitch.tv/{channel}")
+                    else:
+                        log.info(f"{channel} ya se abrió en esta transmisión; se ignora el aviso repetido.")
                 else:
                     log.warning(f"Enlace ignorado por seguridad: {url}")
 
@@ -271,18 +332,24 @@ class BotRunner:
             return TwitchAPI(cid, AppToken(cid, secret, session), session)
         return None
 
+    def _interval(self):
+        return max(10, int(self.cfg.get("check_interval", 60)))
+
+    def _alert_ttl(self):
+        # Con intervalos largos, deja pasar al menos dos consultas.
+        return max(ALERT_TTL, 2 * self._interval())
+
     def _channels(self):
         return [c.strip().lower() for c in self.cfg.get("twitch_channels", []) if c.strip()]
 
     async def _monitor_streams(self, client):
         twitch = None
         warned = False
-        notified = set()
         last = None
 
         while not client.is_closed():
             channels = self._channels()
-            interval = max(10, int(self.cfg.get("check_interval", 60)))
+            interval = self._interval()
             if (len(channels), interval) != last:
                 last = (len(channels), interval)
                 if channels:
@@ -301,9 +368,11 @@ class BotRunner:
                 warned = False
 
             live = None
-            if channels:
+            # También se siguen los canales abiertos por Discord, para saber cuándo terminan.
+            query = list(dict.fromkeys(channels + self._alerts.channels))
+            if query:
                 try:
-                    live = await asyncio.to_thread(twitch.get_live_streams, channels)
+                    live = await asyncio.to_thread(twitch.get_live_streams, query)
                 except AuthError as e:
                     log.error(str(e))
                     self._emit("twitch_auth_lost", None)
@@ -312,16 +381,13 @@ class BotRunner:
                     log.error(f"Error consultando Twitch: {e}")
 
             if live is not None:
-                notified &= set(channels)  # olvida canales que se quitaron
                 self._emit("live", {c: live[c].get("title", "") for c in channels if c in live})
+                for channel in self._alerts.update(live, self._alert_ttl()):
+                    log.info(f"{channel} terminó el stream.")
                 for channel in channels:
                     stream = live.get(channel)
-                    if stream and channel not in notified:
-                        notified.add(channel)
+                    if stream and self._alerts.claim(channel, self._alert_ttl(), confirmed=True):
                         log.info(f"{channel} está EN VIVO: {stream.get('title', '')}")
                         await self._open(f"https://www.twitch.tv/{channel}")
-                    elif not stream and channel in notified:
-                        notified.discard(channel)
-                        log.info(f"{channel} terminó el stream.")
 
             await asyncio.sleep(interval)

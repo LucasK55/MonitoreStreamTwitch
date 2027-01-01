@@ -7,6 +7,7 @@ Este proyecto es un bot de Discord que monitorea una lista de canales de Twitch 
 - Monitorea canales de Twitch especificados y detecta cuándo están en vivo.
 - Abre automáticamente el stream en el navegador y envía un mensaje predefinido en el chat del canal.
 - Responde a mensajes de Discord que contengan enlaces de Twitch, abriendo el enlace y enviando el mensaje en el chat.
+- Abre cada transmisión una sola vez: vale el primer aviso que llegue (Discord o la API de Twitch) y el otro se ignora.
 - Ignora enlaces que no sean de Twitch por seguridad.
 - Reproduce un sonido al abrir un stream.
 
