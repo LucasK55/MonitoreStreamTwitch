@@ -13,10 +13,12 @@ Este proyecto es un bot de Discord que monitorea una lista de canales de Twitch 
 
 ## Descarga rápida (sin instalar Python)
 
-1. Andá a la sección **Releases** del repositorio (o a **Actions › Compilar ejecutable de Windows ›** la última ejecución › **Artifacts**) y descargá `StreamMonitor.exe`.
+1. Descargá la última versión: **[StreamMonitor.exe](https://github.com/LucasK55/MonitoreStreamTwitch/releases/latest/download/StreamMonitor.exe)**. Las versiones anteriores están en [Releases](https://github.com/LucasK55/MonitoreStreamTwitch/releases).
 2. Ponelo en cualquier carpeta y abrilo con doble clic.
 3. La primera vez, Windows puede mostrar **"Windows protegió su PC"** porque el programa no está firmado. Tocá **Más información › Ejecutar de todas formas**.
-4. En **Cuentas**, cargá el token de tu bot de Discord y tocá **Conectar con Twitch**. ### Conectar con Twitch
+4. En **Cuentas**, cargá el token de tu bot de Discord y tocá **Conectar con Twitch**.
+
+### Conectar con Twitch
 
 1. En **Cuentas**, tocá **Conectar con Twitch**.
 2. Se abre `twitch.tv/activate` en el navegador y la app muestra un código.
@@ -97,7 +99,7 @@ python -m pip install pyinstaller
 build_exe.bat
 ```
 
-El ejecutable queda en `dist\StreamMonitor.exe`. Cada push a GitHub también lo compila automáticamente (pestaña **Actions**), y al crear un tag `v*` (por ejemplo `v2.0`) se publica como Release.
+El ejecutable queda en `dist\StreamMonitor.exe`. Cada push a GitHub también lo compila automáticamente (pestaña **Actions**), y cuando cambia `APP_VERSION` en `bot_discord.py` y el cambio llega a `main`, se publica solo como una Release nueva.
 
 ## Uso
 
@@ -126,5 +128,6 @@ En el [portal de desarrolladores de Discord](https://discord.com/developers/appl
 - No compartas tus tokens ni credenciales en público.
 
 ---
-[LINK DESCARGA EXECUTABLE](https://github.com/LucasK55/MonitoreStreamTwitch/actions/runs/48209209978/artifacts/16239028373)
+[Descargar el ejecutable](https://github.com/LucasK55/MonitoreStreamTwitch/releases/latest/download/StreamMonitor.exe)
+
 ¡Contribuciones y sugerencias son bienvenidas!

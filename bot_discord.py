@@ -20,7 +20,7 @@ from twitch_auth import TWITCH_PUBLIC_CLIENT_ID, AuthError, DeviceFlowPending, T
 from ui_anim import AnimatedButton, Pulser, Tween, cancel_slide, mix, slide_in
 
 CAPTURE_SECONDS = 5
-APP_VERSION = "2.1"
+APP_VERSION = "2.2"
 
 # Paleta inspirada en Twitch
 PURPLE = "#9146FF"
